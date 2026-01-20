@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Realtime Chess</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400;600;700&display=swap"
+        rel="stylesheet">
+
+    <!-- Local vendor assets to avoid CDN issues -->
+    <script src="/vendor/jquery/jquery.min.js"></script>
+    <link rel="stylesheet" href="/vendor/jquery-ui/jquery-ui.min.css">
+    <script src="/vendor/jquery-ui/jquery-ui.min.js"></script>
+
+    <link rel="stylesheet" href="/vendor/chessboardjs/css/chessboard.css" />
+    <script>window.module = window.module || { exports: {} };</script>
+    <script src="/vendor/chessboardjs/js/chessboard.js"></script>
+
+    <!-- socket.io from server -->
+    <script src="/socket.io/socket.io.js"></script>
+
+    <style>
+        :root {
+            --bg-1: #101522;
+            --bg-2: #0b0f1a;
+            --card: #121a2b;
+            --card-2: #0e1424;
+            --stroke: #2a3454;
+            --accent: #ff9f1c;
+            --accent-2: #2ec4b6;
+            --text: #f4f7ff;
+            --muted: #b8c0d9;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Space Grotesk", sans-serif;
+            color: var(--text);
+            background: radial-gradient(1200px 600px at 10% 10%, #1b2a4b 0%, rgba(27, 42, 75, 0) 60%),
+                radial-gradient(900px 500px at 90% 20%, #2a1f3b 0%, rgba(42, 31, 59, 0) 55%),
+                linear-gradient(160deg, var(--bg-1), var(--bg-2));
+            min-height: 100vh;
+        }
+
+        body::before,
+        body::after {
+            content: "";
+            position: fixed;
+            z-index: 0;
+            width: 420px;
+            height: 420px;
+            border-radius: 50%;
+            filter: blur(60px);
+            opacity: 0.35;
+            animation: float 10s ease-in-out infinite;
+        }
+
+        body::before {
+            background: #2ec4b6;
+            top: -120px;
+            left: -80px;
+        }
+
+        body::after {
+            background: #ff9f1c;
+            bottom: -140px;
+            right: -60px;
+            animation-delay: 2s;
+        }
+
+        @keyframes float {
+            0%,
+            100% {
+                transform: translateY(0px);
+            }
+
+            50% {
+                transform: translateY(20px);
+            }
+        }
+
+        .app {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 28px 18px 40px;
+            display: grid;
+            gap: 18px;
+            grid-template-columns: 380px 1fr;
+        }
+
+        @media (max-width: 980px) {
+            .app {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: linear-gradient(180deg, rgba(18, 26, 43, 0.95), rgba(12, 18, 32, 0.98));
+            border: 1px solid var(--stroke);
+            border-radius: 20px;
+            padding: 18px;
+            box-shadow: 0 18px 40px rgba(8, 12, 24, 0.4);
+            animation: fadeUp 0.6s ease both;
+        }
+
+        .panel:nth-child(2) {
+            animation-delay: 0.1s;
+        }
+
+        @keyframes fadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .title h1 {
+            margin: 0;
+            font-size: 28px;
+            letter-spacing: 0.3px;
+        }
+
+        .badge {
+            font-size: 12px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: rgba(255, 159, 28, 0.15);
+            border: 1px solid rgba(255, 159, 28, 0.5);
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        input,
+        button,
+        select {
+            font-family: inherit;
+        }
+
+        input,
+        select {
+            padding: 10px 12px;
+            border-radius: 12px;
+            border: 1px solid #2b3a73;
+            background: #0f1733;
+            color: #fff;
+            outline: none;
+            width: 100%;
+        }
+
+        button {
+            padding: 10px 14px;
+            border-radius: 12px;
+            border: 0;
+            background: var(--accent);
+            color: #1a1207;
+            cursor: pointer;
+            font-weight: 700;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 20px rgba(255, 159, 28, 0.2);
+        }
+
+        button.secondary {
+            background: #1f2a52;
+            color: #fff;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .tags {
+            display: flex;
+            gap: 8px;
+        }
+
+        .tag {
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: #1f2a52;
+            font-size: 12px;
+        }
+
+        .section {
+            margin-top: 18px;
+        }
+
+        .section h3 {
+            margin: 0 0 10px;
+            font-size: 16px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--muted);
+        }
+
+        #board {
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto;
+        }
+
+        .board-b72b1 {
+            position: relative;
+            z-index: 2;
+        }
+
+        .board-b72b1 .piece-417db {
+            position: relative;
+            z-index: 5;
+        }
+
+        body > img.piece-417db {
+            z-index: 2000 !important;
+            pointer-events: none;
+        }
+
+        .board-wrap {
+            display: grid;
+            gap: 12px;
+        }
+
+        .board-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        .activity {
+            background: var(--card-2);
+            border: 1px solid var(--stroke);
+            border-radius: 14px;
+            padding: 10px;
+            height: 140px;
+            overflow: auto;
+            font-size: 12px;
+            white-space: pre-wrap;
+            font-family: "IBM Plex Mono", monospace;
+        }
+
+        .chat {
+            display: grid;
+            gap: 10px;
+        }
+
+        .chat-list {
+            background: var(--card-2);
+            border: 1px solid var(--stroke);
+            border-radius: 14px;
+            padding: 10px;
+            height: 200px;
+            overflow: auto;
+            display: grid;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .chat-msg {
+            padding: 8px 10px;
+            border-radius: 12px;
+            background: rgba(46, 196, 182, 0.12);
+            border: 1px solid rgba(46, 196, 182, 0.4);
+            max-width: 90%;
+        }
+
+        .chat-msg.self {
+            margin-left: auto;
+            background: rgba(255, 159, 28, 0.12);
+            border-color: rgba(255, 159, 28, 0.5);
+        }
+
+        .chat-meta {
+            font-size: 11px;
+            color: var(--muted);
+            margin-bottom: 4px;
+            font-family: "IBM Plex Mono", monospace;
+        }
+
+        .chat-form {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8px;
+        }
+
+        .chat-form input {
+            border-radius: 10px;
+        }
+
+        .room-inputs {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
+        }
+
+        .mode-row {
+            margin-top: 12px;
+            display: grid;
+            gap: 10px;
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .mode-group {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .mode-option {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        .level-select label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 6px;
+            color: var(--muted);
+        }
+
+        .ui-draggable-dragging {
+            z-index: 1000 !important;
+            pointer-events: none;
+        }
+
+        @media (max-width: 640px) {
+            .room-inputs {
+                grid-template-columns: 1fr;
+            }
+
+            .chat-form {
+                grid-template-columns: 1fr;
+            }
+
+            .mode-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <section class="panel">
+            <div class="title">
+                <h1>Realtime Chess</h1>
+                <span class="badge">Live</span>
+            </div>
+
+            <div class="section">
+                <h3>Room Access</h3>
+                <div class="room-inputs">
+                    <input id="roomId" placeholder="Nhap roomId (vd: abc123)" />
+                    <button id="joinBtn">Join</button>
+                </div>
+                <div class="mode-row">
+                    <div class="mode-group">
+                        <label class="mode-option">
+                            <input type="radio" name="playMode" value="human" checked>
+                            VS PLAYER
+                        </label>
+                        <label class="mode-option">
+                            <input type="radio" name="playMode" value="bot">
+                            VS BOT
+                        </label>
+                    </div>
+                    <div class="level-select">
+                        <label for="botLevel">LEVEL</label>
+                        <select id="botLevel">
+                            <option value="easy">EASY</option>
+                            <option value="medium">NORMAL</option>
+                            <option value="hard">HARD</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="height:10px;"></div>
+                <div class="row tags">
+                    <span class="tag" id="me">Me: -</span>
+                    <span class="tag" id="turn">Turn: -</span>
+                </div>
+                <div style="height:8px;"></div>
+                <div class="muted" id="status">Not in a room.</div>
+                <div style="height:10px;"></div>
+                <div class="row">
+                    <button class="secondary" id="resetBtn">Reset</button>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Room Chat</h3>
+                <div class="chat">
+                    <div class="chat-list" id="chatList"></div>
+                    <form class="chat-form" id="chatForm">
+                        <input id="chatInput" placeholder="Type a message..." autocomplete="off" />
+                        <button type="submit">Send</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Activity</h3>
+                <div class="activity" id="activity"></div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="board-wrap">
+                <div id="board"></div>
+                <div class="board-footer">
+                    <span id="roomLabel">Room: -</span>
+                    <span id="modeLabel">Mode: Human</span>
+                    <span id="connectLabel">Status: Offline</span>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const socket = io();
+
+        const roomInput = document.getElementById("roomId");
+        const joinBtn = document.getElementById("joinBtn");
+        const resetBtn = document.getElementById("resetBtn");
+        const statusEl = document.getElementById("status");
+        const meEl = document.getElementById("me");
+        const turnEl = document.getElementById("turn");
+        const activityEl = document.getElementById("activity");
+        const chatListEl = document.getElementById("chatList");
+        const chatForm = document.getElementById("chatForm");
+        const chatInput = document.getElementById("chatInput");
+        const roomLabel = document.getElementById("roomLabel");
+        const modeLabel = document.getElementById("modeLabel");
+        const connectLabel = document.getElementById("connectLabel");
+        const modeInputs = document.querySelectorAll('input[name="playMode"]');
+        const botLevelSelect = document.getElementById("botLevel");
+
+        let board = null;
+        let myColor = null;
+        let joinedRoomId = null;
+        let currentState = null;
+        let myId = null;
+
+        function addActivity(message) {
+            const line = `[${new Date().toLocaleTimeString()}] ${message}`;
+            activityEl.textContent = `${line}\n${activityEl.textContent}`.slice(0, 6000);
+        }
+
+        function setStatus(message) {
+            statusEl.textContent = message;
+        }
+
+        function updateModeLabel(state) {
+            if (!state) return;
+            if (state.mode === "bot" && state.bot) {
+                modeLabel.textContent = `Mode: Bot (${state.bot.level})`;
+                return;
+            }
+            modeLabel.textContent = "Mode: Human";
+        }
+
+        function updateState(state) {
+            if (!state || !board) return;
+            currentState = state;
+            board.position(state.fen);
+            turnEl.textContent = `Turn: ${state.turn === "w" ? "White" : "Black"}`;
+            updateModeLabel(state);
+            if (state.isGameOver) {
+                setStatus("Game over.");
+            }
+        }
+
+        function labelForColor(color) {
+            if (color === "w") return "White";
+            if (color === "b") return "Black";
+            return "Spectator";
+        }
+
+        function appendChat(message) {
+            const wrapper = document.createElement("div");
+            wrapper.className = "chat-msg" + (message.id === myId ? " self" : "");
+
+            const meta = document.createElement("div");
+            meta.className = "chat-meta";
+            const time = new Date(message.ts || Date.now()).toLocaleTimeString();
+            meta.textContent = `${labelForColor(message.color)} � ${time}`;
+
+            const body = document.createElement("div");
+            body.textContent = message.text;
+
+            wrapper.appendChild(meta);
+            wrapper.appendChild(body);
+            chatListEl.appendChild(wrapper);
+            chatListEl.scrollTop = chatListEl.scrollHeight;
+        }
+
+        function initBoard() {
+            if (typeof ChessBoard !== "function") {
+                setStatus("Chessboard library failed to load.");
+                addActivity("Chessboard not available. Check /vendor/chessboardjs paths.");
+                return;
+            }
+
+            board = ChessBoard("board", {
+                position: "start",
+                draggable: true,
+                orientation: "white",
+                pieceTheme: "/vendor/chessboardjs/img/chesspieces/wikipedia/{piece}.png",
+                onDragStart: (source, piece) => {
+                    if (!joinedRoomId || !currentState) return false;
+                    if (currentState.isGameOver) return false;
+                    const pieceColor = piece[0];
+                    if (pieceColor !== myColor) return false;
+                    if (currentState.turn !== myColor) return false;
+                    return true;
+                },
+                onDrop: (from, to) => {
+                    if (!joinedRoomId) return "snapback";
+                    if (from === to) return "snapback";
+                    socket.emit("make_move", { from, to, promotion: "q" });
+                    return "snapback";
+                },
+            });
+        }
+
+        function getSelectedMode() {
+            const selected = document.querySelector('input[name="playMode"]:checked');
+            return selected ? selected.value : "human";
+        }
+
+        function syncModeUi() {
+            const mode = getSelectedMode();
+            botLevelSelect.disabled = mode !== "bot";
+        }
+
+        modeInputs.forEach((input) => input.addEventListener("change", syncModeUi));
+        syncModeUi();
+
+        joinBtn.addEventListener("click", () => {
+            const roomId = roomInput.value.trim();
+            if (!roomId) {
+                setStatus("Please enter a room id.");
+                return;
+            }
+            socket.emit("join_room", {
+                roomId,
+                mode: getSelectedMode(),
+                botLevel: botLevelSelect.value,
+            });
+        });
+
+        resetBtn.addEventListener("click", () => {
+            if (!joinedRoomId) return;
+            socket.emit("reset_game");
+        });
+
+        chatForm.addEventListener("submit", (event) => {
+            event.preventDefault();
+            const text = chatInput.value.trim();
+            if (!text) return;
+            if (!joinedRoomId) {
+                setStatus("Join a room to chat.");
+                return;
+            }
+            socket.emit("chat_message", { text });
+            chatInput.value = "";
+        });
+
+        socket.on("connect", () => {
+            myId = socket.id;
+            connectLabel.textContent = "Status: Online";
+            addActivity(`Connected: ${socket.id}`);
+        });
+
+        socket.on("joined", ({ roomId, color, state }) => {
+            joinedRoomId = roomId;
+            myColor = color === "spectator" ? null : color;
+            meEl.textContent = `Me: ${labelForColor(color)}`;
+            if (board) {
+                board.orientation(color === "b" ? "black" : "white");
+            }
+            updateState(state);
+            roomLabel.textContent = `Room: ${roomId}`;
+            setStatus(`Joined room ${roomId}.`);
+            addActivity(`Joined ${roomId} as ${labelForColor(color)}`);
+        });
+
+        socket.on("room_update", ({ state }) => {
+            updateState(state);
+        });
+
+        socket.on("move_made", ({ move, state }) => {
+            updateState(state);
+            addActivity(`Move: ${move.san}`);
+        });
+
+        socket.on("move_rejected", ({ reason }) => {
+            setStatus(`Move rejected: ${reason}`);
+            addActivity(`Rejected: ${reason}`);
+        });
+
+        socket.on("chat_message", (message) => {
+            appendChat(message);
+        });
+
+        socket.on("disconnect", () => {
+            connectLabel.textContent = "Status: Offline";
+            setStatus("Disconnected from server.");
+            addActivity("Disconnected");
+        });
+
+        initBoard();
+    </script>
+</body>
+
+</html>
